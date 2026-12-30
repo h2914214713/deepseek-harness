@@ -1,8 +1,8 @@
 /**
  * Packs one job's result documents into a single JSON file for upload.
  *
- * Only regular documents written by this job are read: a document that cannot be parsed is skipped with a
- * warning, and a symbolic link in place of an input, the output directory, or the output file is refused.
+ * A document with invalid JSON or an unrecognized case status is skipped with a warning. Symbolic links
+ * in place of an input, the output directory, or the output file are refused.
  * Case names lose host paths and terminal control characters, which tests can embed through parameters.
  */
 import { randomBytes } from 'node:crypto'
@@ -31,7 +31,11 @@ function reduce(document) {
   const { tests, ...run } = document
   if (tests === undefined) return document
   const counts = { passed: 0, failed: 0, skipped: 0 }
-  for (const test of tests) counts[test.status === 'pending' ? 'skipped' : test.status] += 1
+  for (const test of tests) {
+    const status = test.status === 'pending' ? 'skipped' : test.status
+    if (typeof status !== 'string' || !Object.hasOwn(counts, status)) throw new Error('invalid test status')
+    counts[status] += 1
+  }
   return { ...run, counts, tests: tests.map(test => ({ ...test, name: cleanName(test.name) })) }
 }
 

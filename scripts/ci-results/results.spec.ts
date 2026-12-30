@@ -381,6 +381,17 @@ describe('packed upload', () => {
     expect(pack(kept)).toMatchObject(kept)
   })
 
+  it('skips documents with invalid statuses and counts pending cases as skipped', () => {
+    const pending = test('pending case', { status: 'pending' })
+    const packed = pack([
+      { kind: 'vitest', outcome: 'passed', tests: [test('a'), test('b', { status: 'unknown' })] },
+      { kind: 'vitest', outcome: 'passed', tests: [pending] },
+    ], { 'missing.json': '{"tests":[{"name":"missing status"}]}' })
+    expect(packed).toEqual([
+      { kind: 'vitest', outcome: 'passed', counts: { passed: 0, failed: 0, skipped: 1 }, tests: [pending] },
+    ])
+  })
+
   it('skips a document that cannot be parsed and keeps the others', () => {
     const output = join(temporary, 'output')
     const packed = pack([{ kind: 'vitest', outcome: 'passed', tests: [test('a')] }], { 'broken.json': '{"kind": "vitest", "tests": [' })
