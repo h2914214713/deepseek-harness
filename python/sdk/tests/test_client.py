@@ -3,6 +3,7 @@ from __future__ import annotations
 import json
 import logging
 import inspect
+import queue
 import sys
 import threading
 import time
@@ -12,6 +13,34 @@ import pytest
 
 from deepseek_harness import DeepSeekHarness, HarnessClient, HarnessConfig, Notification, RunResult, SdkProtocolError
 from deepseek_harness.errors import JsonRpcError
+
+
+def test_session_prompt_propagates_queue_empty_from_callback_after_response(monkeypatch: pytest.MonkeyPatch) -> None:
+    client = HarnessClient(HarnessConfig(request_timeout_seconds=1))
+    error = queue.Empty("callback queue")
+
+    def write(message: dict) -> None:
+        waiter = client._responses[message["id"]]
+        get = waiter.get
+
+        # Deliver both messages during the response wait, after the initial notification drain.
+        def receive(timeout: float) -> object:
+            monkeypatch.setattr(waiter, "get", get)
+            client._handle_message({"method": "session.status", "params": {"sessionId": "s"}})
+            client._handle_message({"id": message["id"], "result": {"messageId": "m"}})
+            return get(timeout=timeout)
+
+        monkeypatch.setattr(waiter, "get", receive)
+
+    def on_notification(notification: Notification) -> None:
+        assert notification.method == "session.status"
+        raise error
+
+    monkeypatch.setattr(client, "_write_message", write)
+    with pytest.raises(queue.Empty) as caught:
+        client.session_prompt("s", [{"type": "text", "text": "hello"}], on_notification=on_notification)
+    assert caught.value is error
+    assert not client._notification_subscribers
 
 
 def test_high_level_sdk_runs_turn_and_preserves_auto_review_errors(tmp_path: Path) -> None:

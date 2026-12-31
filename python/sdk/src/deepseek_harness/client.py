@@ -289,6 +289,7 @@ class HarnessClient:
         notification_filter: NotificationFilter | None = None,
         notification_subscription: "NotificationSubscription | None" = None,
     ) -> ModelT:
+        """Validate the response and propagate notification callback exceptions unchanged."""
         result = self._request_raw(
             method,
             params,
@@ -401,11 +402,11 @@ class HarnessClient:
                     wait_timeout = remaining if wait_timeout is None else min(wait_timeout, remaining)
                 try:
                     item = waiter.get(timeout=wait_timeout)
-                    if on_notification is not None and subscription is not None:
-                        subscription.drain(on_notification)
-                    break
                 except queue.Empty:
                     continue
+                if on_notification is not None and subscription is not None:
+                    subscription.drain(on_notification)
+                break
         except BaseException:
             with self._lock:
                 self._responses.pop(request_id, None)
